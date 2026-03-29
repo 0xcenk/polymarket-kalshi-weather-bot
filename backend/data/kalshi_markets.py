@@ -16,6 +16,7 @@ CITY_SERIES: Dict[str, str] = {
     "miami": "KXHIGHMIA",
     "los_angeles": "KXHIGHLAX",
     "denver": "KXHIGHDEN",
+    "austin": "KXHIGHAUS",
 }
 
 CITY_NAMES: Dict[str, str] = {
@@ -24,6 +25,7 @@ CITY_NAMES: Dict[str, str] = {
     "miami": "Miami",
     "los_angeles": "Los Angeles",
     "denver": "Denver",
+    "austin": "Austin",
 }
 
 # Month abbreviation mapping for ticker parsing

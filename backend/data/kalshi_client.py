@@ -80,6 +80,23 @@ class KalshiClient:
             response.raise_for_status()
             return response.json()
 
+    async def post(self, path: str, body: Dict[str, Any]) -> dict:
+        """
+        Authenticated POST request to Kalshi API.
+
+        Args:
+            path: API path after /trade-api/v2 (e.g., "/portfolio/orders")
+            body: JSON request body
+        """
+        full_path = f"/trade-api/v2{path}"
+        url = f"{BASE_URL}{path}"
+        headers = self._sign_request("POST", full_path)
+
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            response = await client.post(url, headers=headers, json=body)
+            response.raise_for_status()
+            return response.json()
+
     async def get_markets(self, params: Optional[Dict[str, Any]] = None) -> dict:
         """Fetch markets with optional filters."""
         return await self.get("/markets", params=params)
@@ -91,6 +108,53 @@ class KalshiClient:
     async def get_balance(self) -> dict:
         """Get portfolio balance (useful for auth test)."""
         return await self.get("/portfolio/balance")
+
+    async def place_order(
+        self,
+        ticker: str,
+        side: str,
+        count: int,
+        yes_price: Optional[int] = None,
+        no_price: Optional[int] = None,
+        order_type: str = "limit",
+        time_in_force: str = "ioc",
+    ) -> dict:
+        """
+        Place an order on Kalshi.
+
+        Args:
+            ticker: Market ticker (e.g., "KXHIGHAUS-26MAR30-B75")
+            side: "yes" or "no"
+            count: Number of contracts
+            yes_price: Limit price in cents (1-99) for YES side
+            no_price: Limit price in cents (1-99) for NO side
+            order_type: "limit" or "market"
+            time_in_force: "ioc" (immediate-or-cancel) or "gtc" (good-til-cancelled)
+        """
+        body: Dict[str, Any] = {
+            "ticker": ticker,
+            "action": "buy",
+            "side": side,
+            "count": count,
+            "type": order_type,
+        }
+
+        if time_in_force == "ioc":
+            body["time_in_force"] = "ioc"
+
+        if yes_price is not None:
+            body["yes_price"] = yes_price
+        if no_price is not None:
+            body["no_price"] = no_price
+
+        logger.info(f"Placing Kalshi order: {ticker} {side} x{count} @ "
+                     f"yes={yes_price}c no={no_price}c ({time_in_force})")
+
+        result = await self.post("/portfolio/orders", body)
+        order = result.get("order", {})
+        logger.info(f"Kalshi order response: status={order.get('status')}, "
+                     f"filled={order.get('filled_count', 0)}/{count}")
+        return result
 
 
 def kalshi_credentials_present() -> bool:

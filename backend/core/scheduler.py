@@ -269,6 +269,52 @@ async def weather_scan_and_trade_job():
                 db.add(trade)
                 db.flush()
 
+                # Execute on Kalshi if this is a Kalshi market and not simulation
+                kalshi_filled = False
+                if signal.market.platform == "kalshi" and not settings.SIMULATION_MODE:
+                    try:
+                        from backend.data.kalshi_client import KalshiClient, kalshi_credentials_present
+                        if kalshi_credentials_present():
+                            client = KalshiClient()
+                            # Convert dollar size to contract count (each contract = $1 notional)
+                            price_cents = int(entry_price * 100)
+                            contract_count = max(1, int(trade_size / entry_price))
+
+                            if signal.direction == "yes":
+                                order_result = await client.place_order(
+                                    ticker=signal.market.market_id,
+                                    side="yes",
+                                    count=contract_count,
+                                    yes_price=price_cents,
+                                    time_in_force="ioc",
+                                )
+                            else:
+                                order_result = await client.place_order(
+                                    ticker=signal.market.market_id,
+                                    side="no",
+                                    count=contract_count,
+                                    no_price=price_cents,
+                                    time_in_force="ioc",
+                                )
+
+                            order = order_result.get("order", {})
+                            filled = order.get("filled_count", 0)
+                            if filled > 0:
+                                kalshi_filled = True
+                                trade.size = filled * entry_price
+                                log_event("success",
+                                    f"Kalshi IOC filled: {filled}/{contract_count} contracts for {signal.market.market_id}")
+                            else:
+                                log_event("warning",
+                                    f"Kalshi IOC not filled: {signal.market.market_id} "
+                                    f"(status={order.get('status', 'unknown')})")
+                                db.delete(trade)
+                                continue
+                    except Exception as e:
+                        log_event("error", f"Kalshi order failed for {signal.market.market_id}: {e}")
+                        db.delete(trade)
+                        continue
+
                 # Link to signal record
                 matching_signal = db.query(Signal).filter(
                     Signal.market_ticker == signal.market.market_id,
@@ -282,10 +328,11 @@ async def weather_scan_and_trade_job():
                 state.total_trades += 1
                 trades_executed += 1
 
+                execution_note = " [KALSHI IOC]" if kalshi_filled else " [SIM]" if settings.SIMULATION_MODE else ""
                 log_event("trade",
                     f"WX {signal.market.city_name}: {signal.direction.upper()} "
                     f"${trade_size:.0f} @ {entry_price:.0%} | "
-                    f"{signal.market.metric} {signal.market.direction} {signal.market.threshold_f:.0f}F",
+                    f"{signal.market.metric} {signal.market.direction} {signal.market.threshold_f:.0f}F{execution_note}",
                     {
                         "slug": signal.market.slug,
                         "direction": signal.direction,
@@ -293,6 +340,7 @@ async def weather_scan_and_trade_job():
                         "edge": signal.edge,
                         "entry_price": entry_price,
                         "city": signal.market.city_name,
+                        "platform": signal.market.platform,
                     }
                 )
 

@@ -51,6 +51,14 @@ CITY_CONFIG: Dict[str, dict] = {
         "nws_office": "BOU",
         "nws_gridpoint": "BOU/62,60",
     },
+    "austin": {
+        "name": "Austin",
+        "lat": 30.2672,
+        "lon": -97.7431,
+        "nws_station": "KAUS",
+        "nws_office": "EWX",
+        "nws_gridpoint": "EWX/156,91",
+    },
 }
 
 
